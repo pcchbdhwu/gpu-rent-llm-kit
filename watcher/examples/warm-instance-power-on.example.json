@@ -1,0 +1,20 @@
+{
+  "provider": "autodl",
+  "mode": "power_on",
+  "action": "observe",
+  "paidConsent": false,
+  "scanMethod": "page",
+  "pricePolicy": "limits",
+  "gpuCount": 1,
+  "gpuModels": [],
+  "gpuModel": "",
+  "regions": [
+    "北京B区"
+  ],
+  "targetInstanceId": "REPLACE-WITH-YOUR-INSTANCE-ID",
+  "maxGpuHourly": null,
+  "maxTotalHourly": null,
+  "maxStorageDaily": null,
+  "pollSeconds": 120,
+  "runtimeReminderMinutes": 240
+}

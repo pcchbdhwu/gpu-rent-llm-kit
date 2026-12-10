@@ -1,0 +1,6 @@
+{
+  "backend": "vllm",
+  "model": "Qwen/Qwen2.5-7B-Instruct",
+  "context": 8192,
+  "port": 18080
+}

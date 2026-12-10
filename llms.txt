@@ -1,0 +1,22 @@
+# gpu-rent-llm-kit
+
+> Portable AutoDL GPU watcher (default Microsoft Edge, multi-browser) + fail-closed multi-LLM cloud deployment kit (default Qwen4-35B-A3B IQ2_S + iq4_nl PLE on llama.cpp; supports vLLM, Ollama, Qwen2.5/Qwen3) + checkpointed post-grab extraction pipeline.
+
+## Primary Entrypoints
+- `README.md`: Quickstart and architecture overview.
+- `AGENT_DEPLOY.md`: Deterministic one-click deployment playbook for AI coding agents.
+- `docs/DEPLOYMENT_GUIDE.md`: Full human deployment guide (multi-browser, multi-LLM, troubleshooting).
+- `scripts/check_sanitized.py`: Zero-secret / zero-PII hygiene gate (must exit 0 before publishing).
+
+## Components
+- `watcher/start-watcher.ps1` / `watcher/启动监测台.cmd`: Local GPU watcher server (`127.0.0.1:8787`), defaults to Microsoft Edge isolated channel (`AUTODL_BROWSER_CHANNEL=msedge`), supports Chrome and Playwright Chromium.
+- `watcher/连接已登录的Edge或Chrome.cmd`: Explicit user-authorized connection to an already-signed-in Edge/Chrome session.
+- `cloud_kit/deploy_model.sh`: Multi-LLM launcher (`--preset qwen4-35b-iq2s` default, `qwen2.5-7b-vllm`, `qwen3-30b-a3b-llamacpp`, `ollama-generic`).
+- `cloud_kit/autodl_oneclick_setup.sh`: Fail-closed llama.cpp CUDA setup, 3-stage weight integrity gate, 8 tok/s canary.
+- `cloud_kit/cloud_batch_runner.py`: Single-concurrency, checkpointed OpenAI-compatible batch extractor.
+- `pipeline/autodl_post_grab_pipeline.py` & `pipeline/run_after_grab.ps1`: Post-grab SSH preflight, deploy, 25-item chunked extraction, SHA-256 verification, opt-in poweroff.
+
+## Security Invariants
+- Never touch host Chrome/Edge default `User Data` directories.
+- Never write cookies, tokens, or SSH passwords to repository files, CLI argv, or logs.
+- Never enable paid auto-rent (`auto_once`) without explicit user confirmation and explicit price caps.

@@ -1,0 +1,7 @@
+{
+  "backend": "llama.cpp",
+  "model": "Qwen/Qwen3-30B-A3B-GGUF",
+  "artifact": "Q4_K_M",
+  "context": 8192,
+  "port": 18080
+}

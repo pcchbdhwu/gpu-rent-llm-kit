@@ -1,0 +1,17 @@
+{
+  "name": "qwen4-35b-iq2s",
+  "default": true,
+  "backend": "llama.cpp",
+  "min_llama_build": 13065,
+  "model": "SC117/Qwen4-35B-A3B-abliterated-GSQ-RCO-IQ2_S",
+  "quantization": "IQ2_S",
+  "ple_variant": "iq4_nl",
+  "include_mmproj": true,
+  "context": 16384,
+  "port": 18080,
+  "min_vram_gib": 24,
+  "min_ram_gib": 28,
+  "min_disk_gib": 45,
+  "work_root": "/root/autodl-tmp",
+  "notes": "Default production preset. Uses CPU-offloaded PLE with lazy mmap, Q8 KV cache, Flash Attention, and GBNF JSON schema canary."
+}

@@ -1,0 +1,35 @@
+{
+  "provider": "autodl",
+  "mode": "create",
+  "action": "auto_once",
+  "paidConsent": true,
+  "scanMethod": "page",
+  "pricePolicy": "limits",
+  "gpuCount": 1,
+  "gpuModels": [
+    "RTX 5090",
+    "RTX 4090",
+    "RTX 4090D"
+  ],
+  "gpuModel": "RTX 5090",
+  "regions": [
+    "北京B区",
+    "西北B区"
+  ],
+  "cuda": "12.8",
+  "imagePath": [
+    "PyTorch",
+    "2.5.1",
+    "3.12(ubuntu22.04)",
+    "12.8"
+  ],
+  "minVramGiB": 24,
+  "minRamGiB": 28,
+  "minDataDiskGiB": 50,
+  "maxGpuHourly": null,
+  "maxTotalHourly": null,
+  "maxStorageDaily": null,
+  "pollSeconds": 60,
+  "runtimeReminderMinutes": 180,
+  "packId": ""
+}

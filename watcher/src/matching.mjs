@@ -1,0 +1,122 @@
+import { createImageSource, exactImagePath, imageRefKey, MUSA_REGION, musaForDriver } from './images.mjs';
+
+export function gpuKey(value) { return String(value || '').toUpperCase().replace(/\s+/g, ''); }
+export const gpuModelsOf = config => Array.isArray(config.gpuModels) ? config.gpuModels : config.gpuModel ? [config.gpuModel] : [];
+export const matchesGpu = (model, config) => !!model && gpuModelsOf(config).some(value => gpuKey(value) === gpuKey(model));
+export const gpuModelsOverlap = (a, b) => gpuModelsOf(a).some(model => matchesGpu(model, b));
+export const sameHostIdentity = (a, b) => !!a?.gpuModel && !!b?.gpuModel && a.id === b.id && a.region === b.region
+  && (a.number || '') === (b.number || '') && gpuKey(a.gpuModel) === gpuKey(b.gpuModel);
+export function cudaParts(value) {
+  if (!/^1\d\.\d{1,2}$/.test(String(value))) return null;
+  return String(value).split('.').map(Number);
+}
+// 只判断宿主驱动能力，不代表 Python、PyTorch 或整套应用已经通过兼容验证。
+export function assessCudaCompatibility(driverMax, requested) {
+  const a=cudaParts(driverMax), b=cudaParts(requested);
+  if(!a || !b)return {state:'unknown',reason:'宿主驱动 CUDA 上限或环境 CUDA 未知'};
+  if(a[0]>b[0] || (a[0]===b[0] && a[1]>=b[1]))return {state:'driver_supported',reason:'宿主驱动上限覆盖环境 CUDA；仍需核验 GPU 架构和应用依赖'};
+  if(a[0]===b[0] && a[0]>=11)return {state:'conditional',reason:'同一 CUDA 大版本可能有受限的小版本兼容，PTX、新特性或扩展可能仍需更新驱动；自动匹配不放行'};
+  return {state:'unsupported',reason:'宿主驱动能力低于所需 CUDA 大版本，不能直接运行；不自动安装兼容包或升级环境'};
+}
+export function cudaCompatible(driverMax, requested) { return assessCudaCompatibility(driverMax,requested).state==='driver_supported'; }
+// GPU 架构对环境 CUDA 的最低要求，与 AutoDL 下单前的提示一致（2026-10-29 读取其公开前端代码：Blackwell 架构“如50系列”需 CUDA 12.8 及以上）。
+// 只按型号名识别 Blackwell（含 RTX PRO 工作站卡）；Ampere（≥11.0）、Ada（≥11.3）等其他架构交给点击后识别平台提示。
+const BLACKWELL = /\bRTX\s*50\d0(?!\d)|\bBlackwell\b|\bG?B[123]00(?!\d)|\bRTX\s*PRO\s*[456]000\b|\bPRO\s*6000\s*Max-?Q\b/i;
+export function archCudaProblem(gpuModel, cuda) {
+  const parts = cudaParts(cuda);
+  if (!parts || !BLACKWELL.test(String(gpuModel || ''))) return '';
+  return parts[0] > 12 || (parts[0] === 12 && parts[1] >= 8) ? '' : gpuModel + ' 属于 Blackwell 架构，环境 CUDA 需 12.8 及以上（当前 ' + cuda + '）';
+}
+// 克隆的环境来自源实例系统盘，按源镜像 CUDA 筛选宿主驱动；新建按所选镜像的 CUDA。
+export const environmentCuda = (config, source) => config.mode === 'clone' ? source?.sourceCuda || config.cuda : config.cuda;
+export const officialPricing = config => config.pricePolicy === 'official';
+const capAllows = (price, cap) => cap == null || price <= cap;
+export function meetsHardwareFloors(host, config) {
+  return [['vramGiB', 'minVramGiB'], ['ramGiB', 'minRamGiB'], ['dataDiskGiB', 'minDataDiskGiB']]
+    .every(([value, floor]) => config[floor] == null || (Number.isFinite(host[value]) && host[value] >= config[floor]));
+}
+export function sameQuoteFees(a, b) {
+  return a.hourly === b.hourly && a.storageDaily === b.storageDaily && a.host.price === b.host.price && a.unitHourly === b.unitHourly;
+}
+export const compareQuotes = (a, b) => a.hourly - b.hourly || a.storageDaily - b.storageDaily || a.host.id.localeCompare(b.host.id);
+export const wantsDataDisk = config => config.mode === 'clone' && config.copyDataDisk !== false;
+export const requiredDiskGB = (config, source) => Math.max(config.extraDiskGB, wantsDataDisk(config) ? source?.extraDiskGB || 0 : 0);
+export function candidateReasons(host, config, source = null) {
+  const reasons = [];
+  if (config.mode === 'power_on') {
+    if (host.id !== config.targetInstanceId || host.gpuCount !== 1 || host.stopped !== true || host.progress)
+      reasons.push('目标实例未核实为可开机的已关机状态');
+    if (host.region !== config.regions[0]) reasons.push('地区不符');
+    if (gpuModelsOf(config).length > 0 && !matchesGpu(host.gpuModel, config)) reasons.push('型号不符');
+    if (!meetsHardwareFloors(host, config)) reasons.push('显存、内存或可用数据盘容量不足或未知');
+    return reasons;
+  }
+  if (!matchesGpu(host.gpuModel, config)) reasons.push('型号不符');
+  if (!config.regions.includes(host.region)) reasons.push('地区不符');
+  if (!meetsHardwareFloors(host, config)) reasons.push('显存、内存或可用数据盘容量不足或未知');
+  if (!Number.isFinite(host.available) || host.available < config.gpuCount || host.disabled) reasons.push('库存不足');
+  if (host.region === MUSA_REGION || config.musa) {
+    if (host.region !== MUSA_REGION || config.mode !== 'create' || createImageSource(config) !== 'official'
+      || !config.musa || host.maxCuda || musaForDriver(host.driver) !== config.musa) reasons.push('驱动/MUSA 不兼容或未知');
+  } else {
+    if (!cudaCompatible(host.maxCuda, environmentCuda(config, source)) || !host.driver || host.driver === '-') reasons.push('驱动/CUDA 不兼容或未知');
+    if (archCudaProblem(host.gpuModel, environmentCuda(config, source))) reasons.push('GPU 架构需要更高 CUDA');
+  }
+  if (!Number.isFinite(host.price) || host.price <= 0 || !capAllows(host.price, config.maxGpuHourly)) reasons.push('价格不符');
+  const disk = requiredDiskGB(config, source);
+  // 不需要扩容时不看可扩容容量：页面写法读不出也不排除这台主机。
+  if (disk > 0 && (!Number.isFinite(host.expandableGB) || host.expandableGB < disk)) reasons.push('数据盘容量不足');
+  // 克隆只能在源实例所在地区；目标 GPU 型号和数量按任务设置，可以与源实例不同（AutoDL 克隆页允许更换主机）。
+  if (source) {
+    if (host.region !== source.region) reasons.push('不在源地区');
+    if ((source.hostId && host.id === source.hostId) || (source.hostNumber && host.number === source.hostNumber)) reasons.push('源主机');
+    // 已知源主机号而这台主机读不出主机号：无法确认不是源主机，不选。
+    else if (source.hostNumber && !host.number) reasons.push('主机号未知，无法确认不是源主机');
+  }
+  return reasons;
+}
+export function selectCandidate(hosts, config, source) {
+  return hosts.filter(host => host.verifiedQuote !== null && !candidateReasons(host, config, source).length)
+    .sort((a, b) => compareQuotes(
+      { ...a.verifiedQuote, hourly: a.verifiedQuote?.hourly ?? a.price, storageDaily: a.verifiedQuote?.storageDaily ?? Infinity, host: a },
+      { ...b.verifiedQuote, hourly: b.verifiedQuote?.hourly ?? b.price, storageDaily: b.verifiedQuote?.storageDaily ?? Infinity, host: b },
+    ))[0] || null;
+}
+export function verifyQuote(quote, config, source) {
+  const reasons = candidateReasons(quote.host, config, source);
+  if (config.pricePolicy !== undefined && config.pricePolicy !== 'limits') reasons.push('P0 仅允许 limits 价格策略');
+  if (quote.unitHourly != null && (!Number.isFinite(quote.unitHourly) || quote.unitHourly <= 0 || !capAllows(quote.unitHourly, config.maxGpuHourly))) reasons.push('表单单卡价格无效或超限');
+  if (quote.unknownCharges) reasons.push('未知费用项目');
+  if (quote.gpuCount !== config.gpuCount) reasons.push('结算 GPU 数量不符');
+  if (!(Number.isFinite(quote.hourly) && quote.hourly > 0 && capAllows(quote.hourly, config.maxTotalHourly))) reasons.push('结算配置总价未知、无效或超限');
+  if (!(Number.isFinite(quote.storageDaily) && quote.storageDaily >= 0 && capAllows(quote.storageDaily, config.maxStorageDaily))) reasons.push('磁盘日费未知、无效或超限');
+  if (!Number.isFinite(quote.host.price) || quote.host.price <= 0 || !capAllows(quote.host.price, config.maxGpuHourly)) reasons.push('单卡价格未知、无效或超限');
+  if (config.mode !== 'power_on' && (!Number.isFinite(quote.extraDiskGB) || quote.extraDiskGB < requiredDiskGB(config, source))) reasons.push('目标扩容小于源数据盘或未知');
+  if (config.mode !== 'power_on' && quote.imageVerified !== true) reasons.push('镜像/源环境未确认');
+  if (config.mode === 'create' && config.imageId && (quote.imageId !== config.imageId || quote.imageVersion !== config.imageVersion)) reasons.push('镜像 ID 或版本未核实');
+  if (config.musa && !exactImagePath(quote.image, config.imagePath || [], 'musa')) reasons.push('报价的官方 MUSA 镜像路径与任务不一致');
+  if (config.mode === 'create' && createImageSource(config) !== 'official'
+    && quote.imageKey !== imageRefKey(createImageSource(config), config.imageRef, config.cuda)) reasons.push('报价镜像与任务不一致');
+  if (config.mode === 'clone' && quote.copyDataDisk !== wantsDataDisk(config)) reasons.push(wantsDataDisk(config) ? '未确认复制数据盘' : '数据盘复制选项与任务不一致');
+  return reasons;
+}
+export function assessInstance(instance, mode, copyDataDisk = true, { manualDataVerified = false } = {}) {
+  const needsData = mode === 'clone' && copyDataDisk;
+  const gpuRunning = !instance.failed && instance.running === true && instance.gpuVerified === true;
+  const gpuStatus = gpuRunning ? '目标 GPU 实例已运行' : '已找到目标实例，GPU 运行状态待确认';
+  if (needsData && instance.copyFailed)
+    return { state: 'attention', gpuRunning, dataCopied: false, reason: `${gpuStatus}；数据盘复制失败，请保留源实例并检查目标实例` };
+  if (instance.failed) return { state: 'attention', gpuRunning, dataCopied: false, reason: '实例创建或开机失败，请检查 AutoDL' };
+  // 复制状态和 GPU 运行彼此独立。页面仍在复制时，不采信完成字样或人工确认。
+  const copying = instance.progress === '数据盘复制中';
+  const dataCopied = needsData && instance.gpuVerified === true && !copying
+    && (instance.copyComplete === true || manualDataVerified);
+  const manualOnly = dataCopied && instance.copyComplete !== true;
+  if (needsData && !dataCopied)
+    return { state: 'verifying', gpuRunning, dataCopied, reason: `${gpuStatus}；${copying ? '数据盘复制中' : '等待数据盘复制完成的明确证据'}` };
+  if (gpuRunning) return { state: 'completed', gpuRunning, dataCopied, reason: mode === 'clone'
+    ? (needsData ? `${manualOnly ? '数据盘已人工核验完整' : '数据盘复制完成'}，${gpuStatus}` : '系统盘克隆完成，目标 GPU 实例已运行（未复制数据盘）') : gpuStatus };
+  const detail = dataCopied ? (manualOnly ? '；数据盘已人工核验完整' : '；数据盘复制已确认完成')
+    : instance.progress === '系统盘克隆/创建中' ? '；系统盘克隆/创建中' : '';
+  return { state: 'verifying', gpuRunning, dataCopied, reason: gpuStatus + detail };
+}

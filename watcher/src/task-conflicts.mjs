@@ -1,0 +1,41 @@
+import { AppError } from './errors.mjs';
+import { gpuModelsOf, gpuModelsOverlap } from './matching.mjs';
+const FINISHED = new Set(['cancelled', 'expired', 'completed', 'found']);
+export function sameTaskResource(task, config) {
+  if (task.config.provider !== 'autodl' || config.provider !== 'autodl' || task.config.mode !== config.mode) return false;
+  if (config.mode === 'power_on') return String(task.config.targetInstanceId || '').toLowerCase() === String(config.targetInstanceId || '').toLowerCase();
+  if (config.mode === 'clone') return task.config.sourceId === config.sourceId;
+  return gpuModelsOverlap(task.config, config);
+}
+export function stoppedCloneTargetId(task) {
+  const receipt = task.operation?.receipt, id = receipt?.instanceId;
+  if (task.config.provider !== 'autodl' || task.config.mode !== 'clone' || task.state !== 'cancelled'
+    || task.operation?.stage !== 'accepted' || !Number.isFinite(receipt?.acceptedAt)
+    || typeof id !== 'string' || !id.trim() || id === task.config.sourceId) return null;
+  return id;
+}
+export function hasConfirmedCloneRelease(task) {
+  const id = stoppedCloneTargetId(task);
+  return !!id && task.cloneRelease?.instanceId === id && Number.isFinite(task.cloneRelease.confirmedAt);
+}
+export function blocksTask(task, config) {
+  // 未核验完成的提交记录即使被停止也保留去重保护。
+  return sameTaskResource(task, config)
+    && (!FINISHED.has(task.state) || (!!task.operation && task.state !== 'completed' && !hasConfirmedCloneRelease(task)));
+}
+export function canReplaceTask(task) {
+  return ['attention', 'paused'].includes(task.state) && !task.operation && !task.result && !task.replacedBy;
+}
+export function conflictError(task) {
+  const conflict = {
+    id: task.id, name: task.config.name, state: task.state, mode: task.config.mode,
+    gpuModel: task.config.gpuModel, gpuModels: gpuModelsOf(task.config), cuda: task.config.cuda, musa: task.config.musa, regions: task.config.regions,
+    lastError: task.lastError || null, hasOperation: !!task.operation,
+    targetInstanceId: task.operation?.receipt?.instanceId || null,
+    replaceable: canReplaceTask(task),
+  };
+  const message = conflict.hasOperation ? '旧任务已有提交记录，请先核对目标实例，避免重复租用'
+    : conflict.replaceable ? '已有未提交的旧任务，可查看原因或停止旧任务并按当前配置重建'
+    : '已有相同资源的任务正在运行或等待处理，请先查看原任务';
+  return new AppError('DUPLICATE', message, { status: 409, conflict });
+}

@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="local-token" content="__LOCAL_TOKEN__">
+<meta name="referrer" content="no-referrer">
+<title>AutoDL 监测台 · 便携版</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">◱</span>
+      <span class="brand-text"><strong>AutoDL 监测台</strong><small>便携版 · 只连真实 AutoDL</small></span>
+    </div>
+    <div class="top-status">
+      <span id="server-chip" class="chip" data-tone="idle">连接中…</span>
+      <span id="clock" class="chip mono">--:--:--</span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <p class="banner" role="note">
+    <strong>停止本地监测不会停止 AutoDL 云端计费，不用时请务必到控制台关机。</strong>
+  </p>
+  <div id="stale-banner" class="notice warn" role="alert" hidden></div>
+
+  <!-- 后台通知：observe 命中与运行提醒都会出现在这里 -->
+  <section class="panel notifications" id="notifications-panel" hidden aria-label="提醒通知">
+    <div class="panel-head">
+      <h2>提醒通知 <span class="count" id="notifications-count">0</span></h2>
+      <button type="button" class="button small subtle" id="mark-notifications-read">全部标为已读</button>
+    </div>
+    <p class="hint" id="notifications-note">来自 GET /api/state 的 notifications：observe 命中、运行提醒到时都会出现在这里。</p>
+    <ul class="notice-list" id="notifications-list"></ul>
+  </section>
+
+  <!-- 三步准备：① 登录态 ② 筛选与价格上限 ③ 执行模式 -->
+  <section class="wizard" aria-label="三步准备">
+
+    <article class="step" id="step-login" data-light="idle">
+      <div class="step-head">
+        <span class="lamp" aria-hidden="true"></span>
+        <h2>① AutoDL 浏览器连接</h2>
+        <span class="step-status" id="login-label">待人工登录</span>
+      </div>
+      <p class="step-detail" id="login-detail">正在读取浏览器连接状态。</p>
+      <div class="step-actions">
+        <button type="button" class="button small" id="open-browser">打开 AutoDL 页面</button>
+        <button type="button" class="button small subtle" id="check-login">重新检查登录</button>
+      </div>
+    </article>
+
+    <article class="step" id="step-filter" data-light="idle">
+      <div class="step-head">
+        <span class="lamp" aria-hidden="true"></span>
+        <h2>② 筛选条件与价格上限</h2>
+        <span class="step-status" id="filter-label">待填写</span>
+      </div>
+      <p class="step-detail" id="filter-detail">未填完整价格上限仅允许 observe 提醒。</p>
+    </article>
+
+    <article class="step" id="step-mode" data-light="idle">
+      <div class="step-head">
+        <span class="lamp" aria-hidden="true"></span>
+        <h2>③ 执行模式</h2>
+        <span class="step-status" id="mode-label">observe</span>
+      </div>
+      <div class="segmented" role="radiogroup" aria-label="执行模式">
+        <label><input type="radio" name="action" value="observe" checked><span>observe · 仅提醒</span></label>
+        <label><input type="radio" name="action" value="auto_once"><span>auto_once · 单台自动开机</span></label>
+      </div>
+      <label class="consent" id="consent-row">
+        <input type="checkbox" id="paid-consent" disabled>
+        <span>我确认单台自动开机将产生 AutoDL 费用（paidConsent）</span>
+      </label>
+      <p class="step-detail" id="mode-detail">默认仅提醒：发现空闲只通知，不提交、不开机。</p>
+    </article>
+
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>任务设置</h2>
+      <p>模板只填筛选条件；<strong>价格上限永远留给你自己填</strong>（例如 4.0），程序不替你猜预算。</p>
+    </div>
+
+    <div class="presets">
+      <button type="button" class="preset" data-preset="value24g"
+        aria-label="大模型性价比 24G+（5090 / vGPU-32GB / 4090 / 4090D，按最低价优先）">
+        <span class="preset-title">大模型性价比 24G+</span>
+        <span class="preset-sub">5090 / vGPU-32GB / 4090 / 4090D，按最低价优先</span>
+      </button>
+      <button type="button" class="preset" data-preset="lite"
+        aria-label="7B/14B 轻量省钱（RTX 3090 / 4090D / vGPU-32GB，按最低价优先）">
+        <span class="preset-title">7B/14B 轻量省钱</span>
+        <span class="preset-sub">RTX 3090 / 4090D / vGPU-32GB，按最低价优先</span>
+      </button>
+      <button type="button" class="preset" data-preset="poweron"
+        aria-label="已有预热实例恢复开机（精确 UUID）">
+        <span class="preset-title">已有预热实例恢复开机</span>
+        <span class="preset-sub">精确 UUID，只开你自己那台机器</span>
+      </button>
+    </div>
+
+    <form id="task-form" novalidate autocomplete="off">
+
+      <div class="row row-2">
+        <label class="field"><span>任务名称（可空）</span>
+          <input name="name" maxlength="80" placeholder="例如：大模型 24G 观察">
+        </label>
+        <label class="field"><span>任务类型</span>
+          <select name="mode">
+            <option value="create">create · 新建实例</option>
+            <option value="clone">clone · 克隆已有实例</option>
+            <option value="power_on">power_on · 已有实例开机</option>
+          </select>
+        </label>
+      </div>
+
+      <label class="field"><span>GPU 精确型号（逗号分隔，按优先级）</span>
+        <input id="models-input" name="gpuModels" maxlength="800" spellcheck="false"
+          placeholder="RTX 5090, vGPU-32GB, RTX 4090, RTX 4090D">
+      </label>
+      <div class="chips" id="models-chips" aria-live="polite"></div>
+
+      <div class="row row-2">
+        <label class="field"><span>首选地区</span>
+          <select id="region1" name="region1"></select>
+        </label>
+        <label class="field" id="region2-field"><span>备选地区（可空，仅 create）</span>
+          <select id="region2" name="region2"></select>
+        </label>
+      </div>
+
+      <fieldset class="group" id="image-fields">
+        <legend>镜像与 CUDA（固定版本，不随任务漂移）</legend>
+        <div class="row row-2">
+          <label class="field"><span>CUDA 版本</span>
+            <input name="cuda" maxlength="16" spellcheck="false" value="12.8" placeholder="12.8">
+          </label>
+          <label class="field"><span>官方镜像四级路径</span>
+            <input name="imagePath" maxlength="240" spellcheck="false"
+              placeholder="PyTorch / 2.5.1 / 3.12(ubuntu22.04) / 12.8">
+          </label>
+        </div>
+        <p class="hint">默认 CUDA <strong>12.8</strong>：RTX 5090 等 Blackwell 卡需要 12.8+（12.4 / 12.1 只适合老卡）。
+          四级路径用 <span class="mono">/</span> 分隔，顺序为 框架 / 版本 / Python(系统) / CUDA，例如
+          <span class="mono">PyTorch / 2.5.1 / 3.12(ubuntu22.04) / 12.8</span>。留空只能 observe 提醒。</p>
+        <details class="fold">
+          <summary>可选：直接填 imageId / imageVersion</summary>
+          <div class="row row-2">
+            <label class="field"><span>镜像 ID（imageId）</span>
+              <input name="imageId" maxlength="160" spellcheck="false" placeholder="官方镜像 ID 或镜像 UUID">
+            </label>
+            <label class="field"><span>镜像版本（imageVersion）</span>
+              <input name="imageVersion" maxlength="80" spellcheck="false" placeholder="例如 12.8 / v2">
+            </label>
+          </div>
+        </details>
+      </fieldset>
+
+      <fieldset class="group" id="hardware-fields">
+        <legend>硬件门槛</legend>
+        <div class="row row-3">
+          <label class="field"><span>最低显存 GiB</span>
+            <input name="minVramGiB" type="number" inputmode="decimal" min="1" max="2000" step="1" placeholder="24">
+          </label>
+          <label class="field"><span>最低内存 GiB</span>
+            <input name="minRamGiB" type="number" inputmode="decimal" min="1" max="4000" step="1" placeholder="28">
+          </label>
+          <label class="field"><span>最低数据盘 GiB</span>
+            <input name="minDataDiskGiB" type="number" inputmode="decimal" min="1" max="100000" step="1" placeholder="50">
+          </label>
+        </div>
+      </fieldset>
+
+      <fieldset class="group" id="target-fields" hidden>
+        <legend id="target-legend">实例 ID</legend>
+        <label class="field"><span id="target-label">精确实例 UUID</span>
+          <input name="targetInstanceId" maxlength="120" spellcheck="false" placeholder="AutoDL 控制台里那台机器的完整实例 ID">
+        </label>
+      </fieldset>
+
+      <fieldset class="group">
+        <legend>价格上限</legend>
+        <div class="row row-3">
+          <label class="field"><span>单卡每小时（元）</span>
+            <input name="maxGpuHourly" type="number" inputmode="decimal" min="0.01" max="1000" step="0.1" placeholder="例如 4.0">
+          </label>
+          <label class="field"><span>整机每小时（元）</span>
+            <input name="maxTotalHourly" type="number" inputmode="decimal" min="0.01" max="10000" step="0.1" placeholder="例如 4.0">
+          </label>
+          <label class="field"><span>磁盘每天（元）</span>
+            <input name="maxStorageDaily" type="number" inputmode="decimal" min="0.01" max="10000" step="0.1" placeholder="例如 1.0">
+          </label>
+        </div>
+        <p class="hint" id="caps-hint">三项都填才允许 auto_once；缺任意一项只允许 observe 提醒。填了就必须大于 0。</p>
+      </fieldset>
+
+      <div class="row row-3">
+        <label class="field"><span>检查间隔（秒，60–300）</span>
+          <input name="pollSeconds" type="number" inputmode="numeric" min="60" max="300" step="10" value="60">
+        </label>
+        <label class="field"><span>监测截止时间（可空）</span>
+          <input name="deadlineAt" type="datetime-local">
+        </label>
+        <label class="field"><span>运行提醒（分钟，可空）</span>
+          <input name="runtimeReminderMinutes" type="number" inputmode="numeric" min="1" max="1440" step="1" placeholder="例如 60">
+        </label>
+      </div>
+      <p class="hint warn-text">运行提醒仅作提醒，不代表云端停止计费。</p>
+
+      <label class="field"><span>资源包 ID（packId，可空）</span>
+        <input name="packId" maxlength="80" spellcheck="false" placeholder="有资源包时填，没有留空">
+      </label>
+
+      <div class="actions">
+        <button type="submit" class="button primary" id="submit-task">建立监测任务</button>
+        <button type="button" class="button subtle" id="export-config">导出配置 JSON</button>
+        <button type="button" class="button subtle" id="import-config">导入配置 JSON</button>
+        <input type="file" id="import-file" accept="application/json,.json" class="visually-hidden" tabindex="-1">
+      </div>
+      <p class="hint">导出只保留筛选与价格字段（不含令牌、账号、实例 ID、时间戳）；导入后仍需自己勾选付费确认。</p>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>任务队列 <span class="count" id="queue-count">0</span></h2>
+      <p>监视/执行中 · 已发现可用卡（仅提醒，未开机） · 实例已运行（需去控制台关机） · 仅对账 · 需人工 · 已停止</p>
+    </div>
+    <div id="queue" class="queue" aria-live="polite"></div>
+    <p id="queue-empty" class="empty">还没有任务。先确认①登录态，再填②筛选与价格上限。</p>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>就绪回执 <span class="tag mono" data-tone="ok">compute_ready_v1</span></h2>
+      <button type="button" class="button small subtle" id="refresh-receipts">刷新回执</button>
+    </div>
+    <p class="hint" id="receipts-note">回执来自 GET /api/receipts，可直接复制 JSON 存档。</p>
+    <div id="receipts" class="receipts" aria-live="polite"></div>
+  </section>
+
+  <footer class="footer">
+    <span>本地后台 http://127.0.0.1<span id="footer-port"></span></span>
+    <span>关闭网页不会停止监测；关闭命令行窗口才会停止本地监测。</span>
+  </footer>
+</main>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

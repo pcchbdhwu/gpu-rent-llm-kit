@@ -1,0 +1,14 @@
+{
+  "watcher_url": "http://127.0.0.1:8787",
+  "instance_id": "replace-with-instance-id",
+  "expected_remote_hostname": "replace-with-autodl-container-hostname",
+  "ssh_alias": "autodl-job",
+  "preset": "qwen4-35b-iq2s",
+  "remote_root": "/root/autodl-tmp",
+  "min_vram_gib": 24,
+  "min_ram_gib": 28,
+  "min_free_disk_gib": 4,
+  "max_hourly_cny": 4,
+  "max_storage_daily_cny": 1,
+  "max_batch_minutes": 60
+}
